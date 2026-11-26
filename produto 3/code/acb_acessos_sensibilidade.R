@@ -3,8 +3,11 @@
 #
 #   1  CASO BASE ...... 1.01 a 1.06 (premissas, benefício, resumo benef,
 #                                    custo, resumo custo, resultado)
-#   2  FAIXA DE JUROS .. 2.01 a 2.07 (muda o custo: regenera 04, 05, 06)
-#        dois cenários: todas as faixas (total) e desembolso total + juros médio
+#   2  TAXA AGREGADA ... 2.01 a 2.04 (muda o custo: regenera 04, 05, 06)
+#        Desembolso total + juros médio e o comparativo consolidado.
+#        Taxa agregada vinda da base de operações (apoio direto, tipo TR):
+#        3 estatísticas (média, mediana, média ponderada) × 2 situações
+#        (valor informado / ajustado pela TR). Principal = Média, informado.
 #   3  ADICIONALIDADE .. 3.01 a 3.09 (muda o benefício: regenera 02, 03, 06)
 #   4  ARPU 2025 ....... 4.01 a 4.03 (muda o benefício: regenera 02, 03, 06)
 #   5  TAXA DE DESCONTO. 5.01        (comparativo por taxa, inclui TSD)
@@ -23,7 +26,10 @@ estilo <- function(g) g |>
             locations = cells_column_labels()) |>
   opt_row_striping()
 dir.create("sensibilidade_acesso", showWarnings = FALSE)
-salvar <- function(g, nome) {
+# mostrar = TRUE imprime a tabela na tela (Viewer); em qualquer caso salva HTML e PNG.
+# Política: só os resumos/consolidados aparecem na tela; todas as tabelas são salvas.
+salvar <- function(g, nome, mostrar = FALSE) {
+  if (mostrar) print(g)
   gtsave(g, file.path("sensibilidade_acesso", paste0(nome, ".html")))
   tryCatch(gtsave(g, file.path("sensibilidade_acesso", paste0(nome, ".png"))),
            error = function(e) message("PNG de '", nome, "' requer webshot2/chromote; HTML salvo."))
@@ -81,9 +87,9 @@ gt_02_beneficio <- function(adic, a24, a25, arquivo, nota = NULL) {
                  currency="BRL", sep_mark=".", dec_mark=",") |>
     tab_header(title="Fluxo do benefício - acesso (ano a ano)")
   if (!is.null(nota)) g <- g |> tab_source_note(nota)
-  g <- estilo(g); print(g); salvar(g, arquivo)
+  g <- estilo(g); salvar(g, arquivo, mostrar = FALSE)
 }
-gt_03_resumo_benef <- function(adic, a24, a25, arquivo) {
+gt_03_resumo_benef <- function(adic, a24, a25, arquivo, mostrar = FALSE) {
   anos <- 2024:(2024+horizonte); t <- anos-2024
   ba24 <- acessos_2024*a24*12*adic; ba25 <- acessos_2025*a25*12*adic
   vp <- function(b,ini,fim,taxa) sum(ifelse(anos>=ini & anos<=fim, b, 0)/(1+taxa)^t)
@@ -96,7 +102,7 @@ gt_03_resumo_benef <- function(adic, a24, a25, arquivo) {
     fmt_currency(columns=c(Benef_anual,VP_1104,VP_628), currency="BRL", sep_mark=".", dec_mark=",") |>
     tab_style(style=cell_text(weight="bold"), locations=cells_body(rows=Safra=="TOTAL")) |>
     tab_header(title="Resumo - Valor Presente dos Benefícios") |> estilo()
-  print(g); salvar(g, arquivo); c(VPBT_628=v24n+v25n, VPBT_1104=v24d+v25d)
+  salvar(g, arquivo, mostrar = mostrar); c(VPBT_628=v24n+v25n, VPBT_1104=v24d+v25d)
 }
 gt_04_custo <- function(trdf, arquivo, nota = NULL) {
   multi <- any(table(trdf$Safra) > 1)
@@ -109,9 +115,9 @@ gt_04_custo <- function(trdf, arquivo, nota = NULL) {
     fmt_number(columns=Spread_mensal, decimals=6, dec_mark=",") |>
     tab_header(title="Fluxo mensal do custo - subsídio implícito (SAC)")
   if (!is.null(nota)) g <- g |> tab_source_note(nota)
-  g <- estilo(g); print(g); salvar(g, arquivo)
+  g <- estilo(g); salvar(g, arquivo, mostrar = FALSE)
 }
-gt_05_resumo_custos <- function(trdf, arquivo) {
+gt_05_resumo_custos <- function(trdf, arquivo, mostrar = FALSE) {
   d <- do.call(rbind, lapply(seq_len(nrow(trdf)), function(i) { r <- trdf[i,]; fl <- fluxo_tr(r$Desembolso,r$rg,r$TaxaFUST,r$defas)
     data.frame(Safra=r$Safra, Faixa=r$Faixa, Desembolso=r$Desembolso, TaxaFUST=r$TaxaFUST, Spread=r$rg-r$TaxaFUST,
       Subsidio_nom=sum(fl$Subsidio), VP_1104=sum(fl$VP_1104), VP_628=sum(fl$VP_628), stringsAsFactors=FALSE) }))
@@ -124,9 +130,9 @@ gt_05_resumo_custos <- function(trdf, arquivo) {
     sub_missing(columns=c(TaxaFUST,Spread), missing_text="–") |>
     tab_style(style=cell_text(weight="bold"), locations=cells_body(rows=Safra=="TOTAL")) |>
     tab_header(title="Resumo - Valor Presente dos Custos (subsídio implícito)") |> estilo()
-  print(g); salvar(g, arquivo); c(VPCT_628=sum(d$VP_628), VPCT_1104=sum(d$VP_1104))
+  salvar(g, arquivo, mostrar = mostrar); c(VPCT_628=sum(d$VP_628), VPCT_1104=sum(d$VP_1104))
 }
-gt_06_resultado <- function(vpbt628, vpct628, vpbt1104, vpct1104, arquivo, subt = NULL) {
+gt_06_resultado <- function(vpbt628, vpct628, vpbt1104, vpct1104, arquivo, subt = NULL, mostrar = TRUE) {
   d <- data.frame(Indicador=c("VP dos benefícios (VPBT)","VP dos custos (VPCT)","VPL (benefício - custo)","RCB (benefício / custo)"),
     C628=c(fmt_brl(vpbt628),fmt_brl(vpct628),fmt_brl(vpbt628-vpct628),f2(vpbt628/vpct628)),
     C1104=c(fmt_brl(vpbt1104),fmt_brl(vpct1104),fmt_brl(vpbt1104-vpct1104),f2(vpbt1104/vpct1104)), stringsAsFactors=FALSE)
@@ -134,7 +140,7 @@ gt_06_resultado <- function(vpbt628, vpct628, vpbt1104, vpct1104, arquivo, subt 
     tab_style(style=cell_text(weight="bold"), locations=cells_body(rows=Indicador %in% c("VPL (benefício - custo)","RCB (benefício / custo)"))) |>
     tab_header(title="Resultado da Análise Custo-Benefício - Acesso", subtitle=subt) |>
     tab_source_note("Benefício = nº de acessos × ARPU anual (fluxo nivelado, 15 anos). Custo = subsídio implícito do crédito (SAC). Data focal: 2024.") |> estilo()
-  print(g); salvar(g, arquivo)
+  salvar(g, arquivo, mostrar = mostrar)
 }
 # Resumo consolidado de um bloco (vários cenários lado a lado, duas taxas)
 # df deve ter colunas: Cenario, VPBT628, VPCT628, VPBT1104, VPCT1104
@@ -151,7 +157,7 @@ gt_resumo_bloco <- function(df, titulo, arquivo, subt = NULL, col1 = "Cenário")
     fmt_number(columns=c(RCB628,RCB1104), decimals=2, dec_mark=",") |>
     tab_style(style=cell_text(weight="bold"), locations=cells_body(rows=1)) |>
     tab_header(title=titulo, subtitle=subt) |> estilo()
-  print(g); salvar(g, arquivo)
+  salvar(g, arquivo, mostrar = TRUE)
 }
 
 ## ===========================================================================
@@ -166,36 +172,56 @@ tab01 <- data.frame(
   stringsAsFactors = FALSE)
 g01 <- gt(tab01) |> cols_label(Parametro="Parâmetro", Valor="Valor", Fonte="Fonte") |>
   tab_header(title="Premissas metodológicas - Acesso (ARPU, piso)") |> estilo()
-print(g01); salvar(g01, "1.01_premissas")
+salvar(g01, "1.01_premissas", mostrar = TRUE)
 gt_02_beneficio(1, arpu_mensal, arpu_mensal, "1.02_beneficio")
-VPBT_base <- gt_03_resumo_benef(1, arpu_mensal, arpu_mensal, "1.03_resumo_beneficios")
+VPBT_base <- gt_03_resumo_benef(1, arpu_mensal, arpu_mensal, "1.03_resumo_beneficios", mostrar = TRUE)
 gt_04_custo(tr_base, "1.04_custo")
-VPCT_base <- gt_05_resumo_custos(tr_base, "1.05_resumo_custos")
+VPCT_base <- gt_05_resumo_custos(tr_base, "1.05_resumo_custos", mostrar = TRUE)
 gt_06_resultado(VPBT_base["VPBT_628"], VPCT_base["VPCT_628"], VPBT_base["VPBT_1104"], VPCT_base["VPCT_1104"], "1.06_resultado")
 
 ## ===========================================================================
-# 2 · FAIXA DE JUROS (2.01 a 2.07) — regenera 04, 05, 06 ####
+# 2 · FAIXA DE JUROS / TAXA AGREGADA (2.01 a 2.04) — regenera 04, 05, 06 ####
 ## ===========================================================================
-cen_juros <- list(
-  list(id="todas",tr=tranches,              rot="Todas as faixas (total real, faixa a faixa)",  nota="Inclui todas as faixas do apoio direto, parcela a parcela."),
-  list(id="agreg",tr=rbind(agg_safra("2024",rg24,0),agg_safra("2025",rg25,1)), rot="Desembolso total + juros médio", nota="Desembolso total por safra com a taxa FUST média ponderada."))
-res_juros <- data.frame(Cenario="Caso base", VPBT628=VPBT_base["VPBT_628"], VPCT628=VPCT_base["VPCT_628"],
-                        VPBT1104=VPBT_base["VPBT_1104"], VPCT1104=VPCT_base["VPCT_1104"], row.names=NULL)
-k <- 1
-for (cj in cen_juros) {
-  n04 <- sprintf("2.%02d_juros_%s_custo", k, cj$id)
-  n05 <- sprintf("2.%02d_juros_%s_resumo_custos", k+1, cj$id)
-  n06 <- sprintf("2.%02d_juros_%s_resultado", k+2, cj$id)
-  gt_04_custo(cj$tr, n04, nota=cj$nota)
-  v <- gt_05_resumo_custos(cj$tr, n05)
-  gt_06_resultado(VPBT_base["VPBT_628"], v["VPCT_628"], VPBT_base["VPBT_1104"], v["VPCT_1104"], n06,
-                  subt=paste0("Cenário de custo: ", cj$rot, " (benefício fixo no base)"))
-  res_juros <- rbind(res_juros, data.frame(Cenario=cj$rot, VPBT628=VPBT_base["VPBT_628"], VPCT628=v["VPCT_628"],
-                        VPBT1104=VPBT_base["VPBT_1104"], VPCT1104=v["VPCT_1104"], row.names=NULL))
-  k <- k + 3
+# Desembolso total por safra (soma das faixas do apoio direto; mantido)
+des24 <- sum(tranches$Desembolso[tranches$Safra=="2024"])   # R$ 349,7 mi
+des25 <- sum(tranches$Desembolso[tranches$Safra=="2025"])   # R$ 314,2 mi
+tr_agreg <- function(tf24, tf25) data.frame(
+  Safra=c("2024","2025"), Faixa=c("Total (desembolso agregado)","Total (desembolso agregado)"),
+  Desembolso=c(des24,des25), TaxaFUST=c(tf24,tf25), rg=c(rg24,rg25), defas=c(0,1), stringsAsFactors=FALSE)
+
+# Taxa agregada da BASE DE OPERAÇÕES (apoio direto, tipo de taxa TR), por safra.
+# Três estatísticas × duas situações (valor informado / valor ajustado pela TR).
+# Fonte: apuração por operação da base (print). Substitui a média ponderada das
+# faixas usada antes, que estava incorreta.
+tx_agreg <- list(
+  list(id="med_inf", rot="Média · valor informado",           tf24=0.027610, tf25=0.028890),
+  list(id="mdn_inf", rot="Mediana · valor informado",          tf24=0.027000, tf25=0.027000),
+  list(id="pnd_inf", rot="Média ponderada · valor informado",  tf24=0.022295, tf25=0.025529),
+  list(id="med_tr",  rot="Média · ajustado pela TR",           tf24=0.035751, tf25=0.048628),
+  list(id="mdn_tr",  rot="Mediana · ajustado pela TR",         tf24=0.035142, tf25=0.046738),
+  list(id="pnd_tr",  rot="Média ponderada · ajustado pela TR", tf24=0.030437, tf25=0.045267))
+
+# --- 2.01 a 2.03: Desembolso total + juros médio (Média, valor informado) = agregado principal ---
+# (Removido o cenário "todas as faixas / total real"; não é mais considerado.)
+tr_princ <- tr_agreg(0.027610, 0.028890)
+gt_04_custo(tr_princ, "2.01_juros_agreg_custo",
+            nota="Desembolso total por safra (R$ 349,7 mi / R$ 314,2 mi) à taxa FUST média, valor informado: 2,7610% (2024) e 2,8890% (2025). Fonte: base de operações.")
+v_agreg <- gt_05_resumo_custos(tr_princ, "2.02_juros_agreg_resumo_custos")
+gt_06_resultado(VPBT_base["VPBT_628"], v_agreg["VPCT_628"], VPBT_base["VPBT_1104"], v_agreg["VPCT_1104"],
+                "2.03_juros_agreg_resultado", subt="Desembolso total + juros médio (Média, valor informado) — benefício fixo no base", mostrar = FALSE)
+
+# --- 2.04: Resumo consolidado — caso base e as seis variantes da taxa agregada ---
+res_juros <- data.frame(Cenario="Caso base (só faixa até 3%)", VPBT628=VPBT_base["VPBT_628"], VPCT628=VPCT_base["VPCT_628"],
+             VPBT1104=VPBT_base["VPBT_1104"], VPCT1104=VPCT_base["VPCT_1104"], row.names=NULL)
+for (ta in tx_agreg) {
+  trv <- tr_agreg(ta$tf24, ta$tf25)
+  res_juros <- rbind(res_juros, data.frame(Cenario=ta$rot,
+    VPBT628=VPBT_base["VPBT_628"], VPCT628=vp_custo(trv, tx_ntnb),
+    VPBT1104=VPBT_base["VPBT_1104"], VPCT1104=vp_custo(trv, tx_dpmfi), row.names=NULL))
 }
-gt_resumo_bloco(res_juros, "2.07 · Resumo - sensibilidade à faixa de juros", "2.07_juros_resumo",
-                subt="Benefício (VPBT) fixo no caso base; muda apenas o custo", col1="Cenário de custo")
+gt_resumo_bloco(res_juros, "2.04 · Resumo - taxa agregada (base de operações, apoio direto)", "2.04_juros_resumo",
+                subt="Benefício fixo no caso base; muda só o custo. Taxa por safra em 3 estatísticas × 2 situações (informado / ajustado pela TR).",
+                col1="Cenário de custo (taxa agregada)")
 
 ## ===========================================================================
 # 3 · ADICIONALIDADE (3.01 a 3.09) — regenera 02, 03, 06 ####
@@ -212,7 +238,7 @@ for (ca in cen_adic) {
   gt_02_beneficio(ca$a, arpu_mensal, arpu_mensal, n02, nota=nota)
   v <- gt_03_resumo_benef(ca$a, arpu_mensal, arpu_mensal, n03)
   gt_06_resultado(v["VPBT_628"], VPCT_base["VPCT_628"], v["VPBT_1104"], VPCT_base["VPCT_1104"], n06,
-                  subt=paste0("Adicionalidade = ", rot, " (custo fixo no base)"))
+                  subt=paste0("Adicionalidade = ", rot, " (custo fixo no base)"), mostrar = FALSE)
   res_adic <- rbind(res_adic, data.frame(Cenario=paste0("Adicionalidade ", rot), VPBT628=v["VPBT_628"], VPCT628=VPCT_base["VPCT_628"],
                         VPBT1104=v["VPBT_1104"], VPCT1104=VPCT_base["VPCT_1104"], row.names=NULL))
   k <- k + 3
@@ -227,7 +253,7 @@ nota_arpu <- "ARPU da safra 2025 = R$ 95,85 (2024 mantém 90,52); o custo não m
 gt_02_beneficio(1, arpu_mensal, arpu_2025_alt, "4.01_arpu95_beneficio", nota=nota_arpu)
 v_arpu <- gt_03_resumo_benef(1, arpu_mensal, arpu_2025_alt, "4.02_arpu95_resumo_beneficios")
 gt_06_resultado(v_arpu["VPBT_628"], VPCT_base["VPCT_628"], v_arpu["VPBT_1104"], VPCT_base["VPCT_1104"],
-                "4.03_arpu95_resultado", subt="ARPU 2025 = 95,85 (custo fixo no base)")
+                "4.03_arpu95_resultado", subt="ARPU 2025 = 95,85 (custo fixo no base)", mostrar = FALSE)
 res_arpu <- rbind(
   data.frame(Cenario="ARPU 90,52 (base)", VPBT628=VPBT_base["VPBT_628"], VPCT628=VPCT_base["VPCT_628"],
              VPBT1104=VPBT_base["VPBT_1104"], VPCT1104=VPCT_base["VPCT_1104"], row.names=NULL),
@@ -239,8 +265,8 @@ gt_resumo_bloco(res_arpu, "4.04 · Resumo - sensibilidade ao ARPU", "4.04_arpu_r
 ## ===========================================================================
 # 5 · TAXA DE DESCONTO (5.01) — comparativo por taxa, inclui a TSD ####
 ## ===========================================================================
-taxas <- c(0.0571, 0.0628, 0.085, 0.1104, 0.1144)
-rotx  <- c("5,71% (TSD mín., Brasil)","6,28% (NTN-B)","8,50% (TSD central, Brasil)","11,04% (DPMFi)","11,44% (TSD máx., Brasil)")
+taxas <- c(0.0571, 0.0628, 0.085, 0.1104, 0.1123, 0.1144)
+rotx  <- c("5,71% (TSD mín., Brasil)","6,28% (NTN-B real)","8,50% (TSD central, Brasil)","11,04% (DPMFi)","11,23% (NTN-B nominal)","11,44% (TSD máx., Brasil)")
 tab5 <- do.call(rbind, Map(function(tx, rr) {
   B <- vp_benef(1, arpu_mensal, arpu_mensal, 1, tx); C <- vp_custo(tr_base, tx)
   data.frame(Taxa=rr, VPBT=B, VPCT=C, VPL=B-C, RCB=B/C) }, taxas, rotx))
@@ -249,7 +275,7 @@ g5 <- gt(tab5) |> cols_label(Taxa="Taxa de desconto", VPBT="VPBT", VPCT="VPCT", 
   fmt_number(columns=RCB, decimals=2, dec_mark=",") |>
   tab_header(title="Sensibilidade à taxa de desconto", subtitle="Inclui a Taxa Social de Desconto do Brasil (8,5% central; faixa 5,71%-11,44%)") |>
   tab_source_note("TSD: Nota Técnica SEI nº 19911/2020/ME (SDI/Ministério da Economia).") |> estilo()
-print(g5); salvar(g5, "5.01_taxa_desconto")
+salvar(g5, "5.01_taxa_desconto", mostrar = TRUE)
 
 ## ===========================================================================
 # 6 · ELASTICIDADE (6.01 a 6.04) — passo a passo ####
@@ -262,7 +288,7 @@ g601 <- gt(data.frame(Indicador=c("VPBT","VPCT","VPL"),
     C1104=c(fmt_brl(VPBT_base["VPBT_1104"]),fmt_brl(VPCT_base["VPCT_1104"]),fmt_brl(VPL_b1104)))) |>
   cols_label(Indicador="", C628="6,28%", C1104="11,04%") |>
   tab_header(title="6.1 · Ponto de partida (VPL base de referência)") |> estilo()
-print(g601); salvar(g601, "6.01_elast_vpl_base")
+salvar(g601, "6.01_elast_vpl_base", mostrar = FALSE)
 # 6.02 perturbação de cada variável (+1%)
 destot <- sum(tr_base$Desembolso)
 g602 <- gt(data.frame(
@@ -271,7 +297,7 @@ g602 <- gt(data.frame(
   Mais1=c("R$ 91,42","45.534","1,01","R$ 621,0 mi","2,03% / 2,65%"))) |>
   cols_label(Variavel="Variável", Base="Valor base", Mais1="Valor com +1%") |>
   tab_header(title="6.2 · Perturbação de cada variável em +1%") |> estilo()
-print(g602); salvar(g602, "6.02_elast_perturbacao")
+salvar(g602, "6.02_elast_perturbacao", mostrar = FALSE)
 # 6.03 VPL recalculado e elasticidade
 el <- function(VPLp, VPLb) (VPLp/VPLb - 1)/0.01
 tr_d <- tr_base; tr_d$Desembolso <- tr_d$Desembolso*1.01
@@ -290,14 +316,14 @@ g603 <- gt(tab603) |> cols_label(Variavel="Variável", VPLbase="VPL base (6,28%)
   fmt_currency(columns=c(VPLbase,VPLmais1), currency="BRL", sep_mark=".", dec_mark=",") |>
   fmt_number(columns=c(Elast628,Elast1104), decimals=2, dec_mark=",") |>
   tab_header(title="6.3 · VPL recalculado com +1% e elasticidade") |> estilo()
-print(g603); salvar(g603, "6.03_elast_calculo")
+salvar(g603, "6.03_elast_calculo", mostrar = FALSE)
 # 6.04 variáveis críticas
 tab604 <- tab603[, c("Variavel","Elast628","Elast1104")]
 tab604$Critica <- ifelse(pmax(abs(tab604$Elast628), abs(tab604$Elast1104)) > 1, "Sim", "Não")
 g604 <- gt(tab604) |> cols_label(Variavel="Variável", Elast628="Elasticidade (6,28%)", Elast1104="Elasticidade (11,04%)", Critica="Crítica?") |>
   fmt_number(columns=c(Elast628,Elast1104), decimals=2, dec_mark=",") |>
   tab_header(title="6.4 · Variáveis críticas", subtitle="Crítica quando |elasticidade| > 1 (EUROPEAN COMMISSION, 2014, seção 2.9.1, p. 67)") |> estilo()
-print(g604); salvar(g604, "6.04_elast_criticas")
+salvar(g604, "6.04_elast_criticas", mostrar = TRUE)
 
 ## ===========================================================================
 # 7 · VALORES DE REVERSÃO (7.01 a 7.02) — passo a passo ####
@@ -309,7 +335,7 @@ g701 <- gt(data.frame(Indicador=c("VPBT","VPCT","VPL","RCB"),
     C1104=c(fmt_brl(VPBT_base["VPBT_1104"]),fmt_brl(VPCT_base["VPCT_1104"]),fmt_brl(VPL_b1104),f2(RCB1104)))) |>
   cols_label(Indicador="", C628="6,28%", C1104="11,04%") |>
   tab_header(title="7.1 · Ponto de partida (indicadores do caso base)") |> estilo()
-print(g701); salvar(g701, "7.01_reversao_base")
+salvar(g701, "7.01_reversao_base", mostrar = FALSE)
 # 7.02 derivação dos limites
 tab702 <- data.frame(
   Indicador=c("Adicionalidade de equilíbrio","Redução máxima do benefício","Aumento máximo do custo"),
@@ -318,7 +344,7 @@ tab702 <- data.frame(
 g702 <- gt(tab702) |> cols_label(Indicador="Indicador (zera o VPL)", Formula="Fórmula", V628="6,28%", V1104="11,04%") |>
   fmt_percent(columns=c(V628,V1104), decimals=1, sep_mark=".", dec_mark=",") |>
   tab_header(title="7.2 · Derivação dos valores de reversão", subtitle="Limites em que o VPL chega a zero (EUROPEAN COMMISSION, 2014, p. 68)") |> estilo()
-print(g702); salvar(g702, "7.02_reversao_derivacao")
+salvar(g702, "7.02_reversao_derivacao", mostrar = TRUE)
 
 ## ===========================================================================
 # 8 · QUADRO-SÍNTESE GERAL (8.01) — elasticidade + criticidade + reversão ####
@@ -345,7 +371,7 @@ g801 <- gt(sint) |>
              subtitle="Elasticidade, criticidade (|elast.| > 1) e valor de reversão por variável") |>
   tab_source_note("Valores de reversão derivados na tabela 7.02. Critério de criticidade em EUROPEAN COMMISSION (2014, seção 2.9.1, p. 67).") |>
   estilo()
-print(g801); salvar(g801, "8.01_sintese_geral")
+salvar(g801, "8.01_sintese_geral", mostrar = TRUE)
 
 message("Tabelas salvas em: ", normalizePath("sensibilidade_acesso"))
 # ============================================================================
